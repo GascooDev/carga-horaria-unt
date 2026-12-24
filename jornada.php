@@ -23,7 +23,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!is_numeric($h) || $h < $min || $h > 40 || fmod($h * 2, 1.0) !== 0.0) throw new RuntimeException('Las horas van de ' . num_horas($min) . ' a 40, en medias horas.');
             return (float)$h;
         };
-        $usuario = (int)$_SESSION['user_id'];
+        $usuario = mi_id();
         switch (post_str('accion')) {
             case 'guardar':
                 $rubro = post_str('rubro'); $cargo = post_str('cargo') ?: null; $desc = post_str('descripcion'); $doc = post_str('documento');

@@ -29,7 +29,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$cerrado) {
             $q->execute([$usuario, $nombre, password_hash($clave, PASSWORD_DEFAULT)]);
             if (!$q->rowCount()) throw new RuntimeException('Alguien acaba de crear la primera cuenta. Vuelve a enviar tu registro.');
             session_regenerate_id(true);
-            $_SESSION['user_id'] = (int)$conexion->lastInsertId(); $_SESSION['user_name'] = $nombre;
+            abrir_sesion($conexion, (int)$conexion->lastInsertId());
             flash('ok', 'Cuenta creada. Ya puedes usar el sistema.'); redireccion('dashboard.php');
         }
         if ((int)$conexion->query('SELECT COUNT(*) FROM usuario_sistema WHERE activo = 0')->fetchColumn() >= PENDIENTES_MAX) throw new RuntimeException('Hay demasiadas cuentas por aprobar. Avisa a un administrador.');

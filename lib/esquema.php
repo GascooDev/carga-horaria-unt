@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-/* Comprobación y actualización del esquema de la base de datos (v5 a v8). */
+/* Comprobación y actualización del esquema de la base de datos (v5 a v9). */
 
 function esquema_v5_listo(PDO $db): bool {
     $q = $db->query("SELECT
@@ -32,6 +32,10 @@ function esquema_v8_listo(PDO $db): bool {
     return (int)$q->fetchColumn() === 5;
 }
 
+function esquema_v9_listo(PDO $db): bool {
+    return (bool)$db->query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sesion_acceso'")->fetchColumn();
+}
+
 /** @return list<string> archivos de migración que faltan aplicar, en orden */
 function migraciones_pendientes(PDO $db): array {
     $faltan = [];
@@ -39,6 +43,7 @@ function migraciones_pendientes(PDO $db): array {
     if (!esquema_v6_listo($db)) $faltan[] = 'migracion_v6_mejoras.sql';
     if (!esquema_v7_listo($db)) $faltan[] = 'migracion_v7_jornada.sql';
     if (!esquema_v8_listo($db)) $faltan[] = 'migracion_v8_permisos.sql';
+    if (!esquema_v9_listo($db)) $faltan[] = 'migracion_v9_sesiones.sql';
     return $faltan;
 }
 

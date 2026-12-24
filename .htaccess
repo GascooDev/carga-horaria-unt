@@ -1,5 +1,5 @@
 Options -Indexes
-<FilesMatch "^(config|conexion|funciones|plantilla)\.php$">
+<FilesMatch "^(config|conexion|funciones|plantilla|clave_jwt.*)\.php$">
   Require all denied
 </FilesMatch>
 <FilesMatch "\.(sql|md)$">

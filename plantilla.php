@@ -40,7 +40,7 @@ function pagina_inicio(string $titulo, string $activo): void {
   <a class="marca" href="dashboard.php"><img src="assets/logo_unt.png" alt="" width="617" height="457"><span>Carga<br>horaria</span><span class="solo-lector">Universidad Nacional de Trujillo, inicio</span></a>
   <nav class="nav" id="nav" aria-label="Secciones"><?php foreach ($links as $k => [$href, $texto]): ?><a href="<?=$href?>"<?=$activo === $k ? ' aria-current="page"' : ''?>><?=$texto?></a><?php endforeach; ?><a class="solo-menu" href="cuentas.php"<?=$activo === 'cuentas' ? ' aria-current="page"' : ''?>><?=$cuentas?></a></nav>
   <div class="barra-fin">
-    <a class="usuario" href="cuentas.php" title="<?=$cuentas?>"<?=$activo === 'cuentas' ? ' aria-current="page"' : ''?>><?=e($_SESSION['user_name'] ?? 'Cuentas')?></a>
+    <a class="usuario" href="cuentas.php" title="<?=$cuentas?>"<?=$activo === 'cuentas' ? ' aria-current="page"' : ''?>><?=e($GLOBALS['cuentaActual']['nombre'] ?? 'Cuentas')?></a>
     <button class="boton-barra" id="cambiarTema" type="button" aria-label="Cambiar entre modo claro y oscuro"><?=icono('luna', 'ico-luna') . icono('sol', 'ico-sol')?></button>
     <form action="logout.php" method="post"><input type="hidden" name="csrf" value="<?=e(token_csrf())?>"><button class="boton-barra" type="submit" aria-label="Cerrar sesión" title="Cerrar sesión"><?=icono('salir')?></button></form>
     <button class="boton-barra" id="abrirMenu" type="button" aria-expanded="false" aria-controls="nav" aria-label="Menú"><?=icono('menu')?></button>

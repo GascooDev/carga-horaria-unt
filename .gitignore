@@ -1,4 +1,5 @@
 *.log
+clave_jwt*.php
 .vscode/
 .idea/
 Thumbs.db

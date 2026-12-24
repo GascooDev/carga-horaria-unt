@@ -8,6 +8,8 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') redireccion('dashboard.php');
 try {
     validar_csrf(post_str('csrf'));
     foreach (migraciones_pendientes($conexion) as $archivo) aplicar_migracion($conexion, $archivo);
+    // Si la tabla de sesiones es nueva, el token actual todavía no figura en ella.
+    if (!sesion_abierta($conexion)) abrir_sesion($conexion, mi_id());
     flash('ok', 'Base de datos actualizada.');
 } catch (PDOException $e) {
     error_log('UNT actualizar: ' . $e->getMessage());

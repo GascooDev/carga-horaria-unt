@@ -76,11 +76,21 @@ Si nadie recuerda su contraseña, borra las cuentas desde phpMyAdmin y el sistem
 DELETE FROM usuario_sistema;
 ```
 
+## Sesiones
+
+Al entrar, el sistema entrega un JSON Web Token (JWT) firmado con HMAC-SHA256 que vence a las 8 horas. Viaja en una cookie `HttpOnly`, que JavaScript no puede leer.
+
+En cada solicitud se comprueban la firma, el vencimiento, la cuenta y que la sesión siga abierta. Por eso un token deja de servir al salir, al cambiar la contraseña o al desactivar la cuenta, aunque no haya vencido. La base de datos guarda solo su hash.
+
+La clave de la firma se genera sola en `clave_jwt.php` la primera vez que se abre el sistema. Ese archivo es propio de cada instalación y no se publica. En un servidor se puede usar la variable de entorno `UNT_JWT_SECRET`, con 32 caracteres o más. Si la clave cambia, todos deben volver a entrar.
+
+El código está en `lib/jwt.php` y `lib/sesion.php`.
+
 ## Actualizar una versión anterior
 
 1. Exporta una copia de la base desde phpMyAdmin.
 2. Reemplaza los archivos del proyecto.
-3. Inicia sesión como administrador y pulsa **Actualizar base de datos**. No borra datos, y las cuentas que ya existían quedan como administrador.
+3. Inicia sesión como administrador y pulsa **Actualizar base de datos**. No borra datos. Las cuentas anteriores a los tipos de cuenta quedan como administrador, y los demás usuarios tendrán que volver a entrar.
 
 ## Estructura
 
@@ -88,7 +98,7 @@ DELETE FROM usuario_sistema;
 |---|---|
 | `/` | Páginas del sistema |
 | `api/` | Respuestas en JSON para las páginas |
-| `lib/` | Reglas de horarios, jornada, propuesta y cuentas |
+| `lib/` | Reglas de horarios, jornada, propuesta, cuentas y sesiones |
 | `assets/` | Estilos, JavaScript, tipografía e imágenes |
 | `sql/` | Base de ejemplo y actualizaciones |
 | `docs/` | Capturas de este archivo |

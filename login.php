@@ -31,7 +31,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!($u['activo'] ?? 1)) throw new RuntimeException('Tu cuenta todavía no está aprobada. Pide a un administrador que la apruebe en Cuentas.');
         if ($limitar) $conexion->prepare('DELETE FROM intento_acceso WHERE ip = ? AND usuario = ?')->execute([$ip, $usuario]);
         session_regenerate_id(true);
-        $_SESSION['user_id'] = (int)$u['id_usuario']; $_SESSION['user_name'] = $u['nombre'];
+        abrir_sesion($conexion, (int)$u['id_usuario']);
         redireccion('dashboard.php');
     } catch (PDOException $e) {
         error_log('UNT login: ' . $e->getMessage()); $error = 'No se pudo comprobar el acceso. Intenta de nuevo.';

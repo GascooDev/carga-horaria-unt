@@ -213,7 +213,7 @@ function horas_no_disponibles(PDO $db, string $docente, int $periodo, int $dia, 
 /** Deja constancia de un cambio en el horario. */
 function registrar_historial(PDO $db, int $periodo, string $accion, string $detalle): void {
     $db->prepare('INSERT INTO historial_horario (id_periodo, id_usuario, accion, detalle) VALUES (?, (SELECT id_usuario FROM usuario_sistema WHERE id_usuario = ?), ?, ?)')
-       ->execute([$periodo, isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null, $accion, mb_substr($detalle, 0, 400)]);
+       ->execute([$periodo, mi_id() ?: null, $accion, mb_substr($detalle, 0, 400)]);
 }
 
 /** "Lunes 08:00–10:00, LAB A" a partir de un evento de la grilla. */

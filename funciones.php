@@ -1,5 +1,7 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/lib/sesion.php';
+// La sesión de PHP solo guarda avisos y el token de los formularios previos al ingreso. El acceso lo da el JWT.
 if (session_status() !== PHP_SESSION_ACTIVE) {
     session_set_cookie_params([
         'httponly' => true,
@@ -10,6 +12,8 @@ if (session_status() !== PHP_SESSION_ACTIVE) {
 }
 function e(mixed $s): string { return htmlspecialchars((string)($s ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); }
 function token_csrf(): string {
+    // Con sesión iniciada depende del JWT: dura lo mismo que él y no sirve en otra sesión.
+    if (conectado()) return hash_hmac('sha256', 'csrf|' . sesion()['jti'], clave_jwt());
     if (empty($_SESSION['csrf'])) { $_SESSION['csrf'] = bin2hex(random_bytes(32)); }
     return $_SESSION['csrf'];
 }
@@ -18,7 +22,7 @@ function validar_csrf(?string $token): void {
         throw new RuntimeException('Sesión de formulario vencida. Actualiza la página.');
     }
 }
-function conectado(): bool { return isset($_SESSION['user_id']); }
+function conectado(): bool { return sesion() !== null; }
 function autenticar(): void {
     if (!conectado()) { header('Location: login.php'); exit; }
 }

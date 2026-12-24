@@ -16,7 +16,7 @@ function leer_permiso(PDO $db): array {
     $q = $db->prepare('SELECT codigo_docente FROM docente WHERE codigo_docente = ?'); $q->execute([$codigo]);
     return [$rol, $q->fetchColumn() ?: throw new RuntimeException('Elige la ficha del docente que usará esta cuenta.')];
 }
-$yo = (int)$_SESSION['user_id'];
+$yo = mi_id();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
@@ -37,6 +37,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 flash('ok', $accion === 'aprobar' ? 'Cuenta aprobada. Ya puede entrar.' : 'Permiso cambiado.'); break;
             case 'desactivar':
                 $conexion->prepare('UPDATE usuario_sistema SET activo = 0 WHERE id_usuario = ?')->execute([$id]);
+                anular_sesiones($conexion, $id);
                 flash('ok', 'Cuenta desactivada.'); break;
             case 'quitar':
                 $conexion->prepare('DELETE FROM usuario_sistema WHERE id_usuario = ? AND activo = 0')->execute([$id]);
@@ -45,8 +46,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $q = $conexion->prepare('SELECT password_hash FROM usuario_sistema WHERE id_usuario = ?'); $q->execute([$yo]);
                 if (!password_verify((string)($_POST['actual'] ?? ''), (string)$q->fetchColumn())) throw new RuntimeException('La contraseña actual no es correcta.');
                 revisar_clave((string)($_POST['password'] ?? ''), (string)($_POST['password2'] ?? ''));
+                $conexion->beginTransaction();
                 $conexion->prepare('UPDATE usuario_sistema SET password_hash = ? WHERE id_usuario = ?')->execute([password_hash((string)$_POST['password'], PASSWORD_DEFAULT), $yo]);
-                session_regenerate_id(true); flash('ok', 'Contraseña cambiada.'); break;
+                // Cierra la cuenta en los demás navegadores y deja abierto este.
+                anular_sesiones($conexion, $yo); abrir_sesion($conexion, $yo);
+                flash('ok', 'Contraseña cambiada. Se cerró tu cuenta en los demás dispositivos.'); break;
             default: throw new RuntimeException('Acción desconocida.');
         }
         if ($conexion->inTransaction()) $conexion->commit();

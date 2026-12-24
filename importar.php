@@ -40,7 +40,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             $conexion->beginTransaction();
             $q = $conexion->prepare('INSERT INTO importacion_horario (id_escuela, id_periodo, nombre_archivo, extension_archivo, id_usuario, estado, filas_total, opciones, observaciones) VALUES (?,?,?,?,(SELECT id_usuario FROM usuario_sistema WHERE id_usuario = ?),?,?,?,?)');
-            $q->execute([$escuela, $periodo, $nombre, $ext === 'xlsx' ? 'XLSX' : 'CSV', (int)$_SESSION['user_id'],
+            $q->execute([$escuela, $periodo, $nombre, $ext === 'xlsx' ? 'XLSX' : 'CSV', mi_id(),
                 $errores ? 'CON_ERRORES' : 'VALIDADA', count($analisis), json_encode($opc),
                 $errores ? $errores . ($errores === 1 ? ' fila con errores' : ' filas con errores') . ' en la validación inicial.' : 'Todas las filas pasaron la validación inicial.']);
             $id = (int)$conexion->lastInsertId();
