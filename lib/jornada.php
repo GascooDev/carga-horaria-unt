@@ -140,6 +140,13 @@ function avisos_jornada(array $j): array {
     }
     if ($completo && $j['clases'] > 0 && !isset($suma['INVESTIGACION'])) $av[] = ['Falta declarar investigación, que es obligatoria para los ordinarios.', false];
     if ($j['investigador'] === 'RENACYT' && $suma['INVESTIGACION'] < INVESTIGACION_MINIMA_RENACYT) $av[] = ['Por estar en RENACYT le corresponden ' . num_horas(INVESTIGACION_MINIMA_RENACYT) . ' h de investigación.', false];
+    foreach ($j['cruces'] as $c) $av[] = [$c['nombre'] . ' se cruza con ' . $c['asignatura'] . ' ' . $c['seccion'] . ' el ' . mb_strtolower(DIAS_SEMANA[(int)$c['dia_semana']]) . ' de ' . hora_corta($c['desde']) . ' a ' . hora_corta($c['hasta']) . '. Cambia una de las dos.', false];
+    $ubicadas = [];
+    foreach ($j['bloques'] as $b) $ubicadas[$b['actividad']] = ($ubicadas[$b['actividad']] ?? 0) + $b['horas'];
+    foreach (array_merge([['id' => 0, 'horas' => $j['preparacion'], 'rubro' => '']], $j['actividades']) as $a)
+        if (($ubicadas[$a['id']] ?? 0) > $a['horas'] + 0.01) $av[] = [(RUBROS[$a['rubro']]['nombre'] ?? NOMBRE_PREPARACION) . ': tiene ' . num_horas((float)$ubicadas[$a['id']]) . ' h en el horario y ' . num_horas((float)$a['horas']) . ' h declaradas.', false];
+    ksort($j['por_dia']);
+    foreach ($j['por_dia'] as $d => $h) if ($h > HORAS_POR_DIA) $av[] = ['El ' . mb_strtolower(DIAS_SEMANA[$d]) . ' suma ' . num_horas((float)$h) . ' h y la jornada es de ' . num_horas(HORAS_POR_DIA) . ' h diarias.', false];
     if ($sinCargo) $av[] = [$sinCargo === 1 ? 'Una actividad administrativa no indica el cargo.' : $sinCargo . ' actividades administrativas no indican el cargo.', false];
     if ($sinDoc) $av[] = [$sinDoc === 1 ? 'Una actividad no indica la resolución o el proyecto que la respalda.' : $sinDoc . ' actividades no indican la resolución o el proyecto que las respalda.', false];
     return $av;
@@ -166,7 +173,7 @@ function jornadas_periodo(PDO $db, int $periodo, ?string $codigo = null): array 
         WHERE ' . ($codigo !== null ? 'd.codigo_docente = ?' : 'd.activo = 1') . ' ORDER BY dep.nombre IS NULL, dep.nombre, d.apellido_paterno, d.apellido_materno');
     $q->execute($codigo !== null ? [$codigo] : []);
     $res = [];
-    foreach ($q as $d) $res[$d['codigo_docente']] = ['jornada' => $d['jornada'] !== null ? (float)$d['jornada'] : null, 'tipos' => ['TEORIA' => 0.0, 'PRACTICA' => 0.0, 'LABORATORIO' => 0.0], 'borrador' => 0.0, 'actividades' => [], 'manual' => null] + $d;
+    foreach ($q as $d) $res[$d['codigo_docente']] = ['jornada' => $d['jornada'] !== null ? (float)$d['jornada'] : null, 'tipos' => ['TEORIA' => 0.0, 'PRACTICA' => 0.0, 'LABORATORIO' => 0.0], 'borrador' => 0.0, 'actividades' => [], 'manual' => null, 'bloques' => [], 'cruces' => [], 'por_dia' => []] + $d;
 
     $q = $db->prepare('SELECT c.codigo_docente, c.tipo_actividad, c.estado, SUM(c.horas_semanales) AS h FROM carga_horaria c JOIN seccion s ON s.id_seccion = c.id_seccion
         WHERE s.id_periodo = ? AND c.estado <> "ANULADA"' . ($codigo !== null ? ' AND c.codigo_docente = ?' : '') . ' GROUP BY c.codigo_docente, c.tipo_actividad, c.estado');
@@ -181,6 +188,14 @@ function jornadas_periodo(PDO $db, int $periodo, ?string $codigo = null): array 
         if ($a['rubro'] === 'PREPARACION') $res[$a['codigo_docente']]['manual'] = (float)$a['horas_semanales'];
         else $res[$a['codigo_docente']]['actividades'][] = ['id' => (int)$a['id_no_lectiva'], 'rubro' => $a['rubro'], 'cargo' => $a['cargo'], 'horas' => (float)$a['horas_semanales'], 'descripcion' => $a['descripcion'], 'documento' => $a['documento']];
     }
+    foreach (bloques_no_lectivos($db, $periodo, $codigo) as $b) if (isset($res[$b['codigo_docente']])) {
+        $res[$b['codigo_docente']]['bloques'][] = $b;
+        $res[$b['codigo_docente']]['por_dia'][$b['dia']] = ($res[$b['codigo_docente']]['por_dia'][$b['dia']] ?? 0) + $b['horas'];
+    }
+    foreach (cruces_no_lectivos($db, $periodo, $codigo) as $c) if (isset($res[$c['codigo_docente']])) $res[$c['codigo_docente']]['cruces'][] = $c;
+    $q = $db->prepare('SELECT codigo_docente, dia_semana, SUM(horas_bloque) AS h FROM vista_horarios WHERE id_periodo = ? AND estado_carga <> "ANULADA"' . ($codigo !== null ? ' AND codigo_docente = ?' : '') . ' GROUP BY codigo_docente, dia_semana');
+    $q->execute($codigo !== null ? [$periodo, $codigo] : [$periodo]);
+    foreach ($q as $h) if (isset($res[$h['codigo_docente']])) $res[$h['codigo_docente']]['por_dia'][(int)$h['dia_semana']] = ($res[$h['codigo_docente']]['por_dia'][(int)$h['dia_semana']] ?? 0) + (float)$h['h'];
     foreach ($res as &$j) {
         $j['clases'] = array_sum($j['tipos']);
         $j['investigador'] = null;
@@ -199,11 +214,11 @@ function jornadas_periodo(PDO $db, int $periodo, ?string $codigo = null): array 
 
 /** Cursos aprobados de un docente, como en el formato F01-CAD: el laboratorio cuenta como práctica (art. 10.2). */
 function cursos_docente(PDO $db, int $periodo, string $codigo): array {
-    $q = $db->prepare('SELECT a.codigo_asignatura AS codigo, a.nombre AS asignatura, s.etiqueta, e.nombre AS escuela, m.ciclo_malla AS ciclo, SUM(IF(c.tipo_actividad = "TEORIA", c.horas_semanales, 0)) AS t, SUM(IF(c.tipo_actividad <> "TEORIA", c.horas_semanales, 0)) AS p,
+    $q = $db->prepare('SELECT s.id_seccion, f.nombre AS facultad, a.codigo_asignatura AS codigo, a.nombre AS asignatura, s.etiqueta, s.tipo_curso, s.alumnos, e.nombre AS escuela, m.ciclo_malla AS ciclo, SUM(IF(c.tipo_actividad = "TEORIA", c.horas_semanales, 0)) AS t, SUM(IF(c.tipo_actividad <> "TEORIA", c.horas_semanales, 0)) AS p,
             SUM(c.horas_semanales) AS total
-        FROM carga_horaria c JOIN seccion s ON s.id_seccion = c.id_seccion JOIN asignatura a ON a.codigo_asignatura = s.codigo_asignatura JOIN escuela e ON e.id_escuela = s.id_escuela
+        FROM carga_horaria c JOIN seccion s ON s.id_seccion = c.id_seccion JOIN asignatura a ON a.codigo_asignatura = s.codigo_asignatura JOIN escuela e ON e.id_escuela = s.id_escuela JOIN facultad f ON f.id_facultad = e.id_facultad
         LEFT JOIN malla_curricular m ON m.id_escuela = s.id_escuela AND m.codigo_asignatura = s.codigo_asignatura
-        WHERE s.id_periodo = ? AND c.codigo_docente = ? AND c.estado = "APROBADA" GROUP BY s.id_seccion, a.codigo_asignatura, a.nombre, s.etiqueta, e.nombre, m.ciclo_malla ORDER BY m.ciclo_malla, a.nombre, s.etiqueta');
+        WHERE s.id_periodo = ? AND c.codigo_docente = ? AND c.estado = "APROBADA" GROUP BY s.id_seccion, a.codigo_asignatura, a.nombre, s.etiqueta, s.tipo_curso, s.alumnos, e.nombre, f.nombre, m.ciclo_malla ORDER BY m.ciclo_malla, a.nombre, s.etiqueta');
     $q->execute([$periodo, $codigo]);
     return $q->fetchAll();
 }

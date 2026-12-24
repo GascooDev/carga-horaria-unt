@@ -8,9 +8,17 @@ declare(strict_types=1);
  * - Lectura de archivos CSV / XLSX y análisis de filas importadas
  */
 
+require_once __DIR__ . '/jornada.php';
+require_once __DIR__ . '/no_lectiva.php';
+
 const DIAS_SEMANA = [1=>'Lunes',2=>'Martes',3=>'Miércoles',4=>'Jueves',5=>'Viernes',6=>'Sábado',7=>'Domingo'];
 const DIAS_CORTOS = [1=>'Lun',2=>'Mar',3=>'Mié',4=>'Jue',5=>'Vie',6=>'Sáb',7=>'Dom'];
 const TIPOS_ACTIVIDAD = ['TEORIA'=>'Teoría','PRACTICA'=>'Práctica','LABORATORIO'=>'Laboratorio'];
+/** Tipos de curso del formato F01-CAD. */
+const TIPOS_CURSO = ['O'=>'Obligatorio','E'=>'Electivo','R'=>'Repetición','ES'=>'Específico','EP'=>'Especialidad'];
+/** Alumnos por grupo (segunda disposición complementaria de la RCU 157-2024/UNT). */
+const ALUMNOS_MIN = 8;
+const ALUMNOS_MAX = 60;
 const IMPORT_MAX_FILAS = 1000;
 const IMPORT_MAX_BYTES = 2097152; // 2 MB
 
@@ -269,7 +277,7 @@ function bloquear_periodo(PDO $db, int $periodo): void {
 
 function info_carga(PDO $db, int $idCarga): ?array {
     $q = $db->prepare('SELECT ch.id_carga, ch.codigo_docente, ch.id_seccion, ch.tipo_actividad, ch.estado, ch.horas_semanales,
-                              s.id_periodo, s.etiqueta, s.id_escuela, m.ciclo_malla, a.nombre AS asignatura,
+                              s.id_periodo, s.etiqueta, s.id_escuela, s.alumnos, m.ciclo_malla, a.nombre AS asignatura,
                               CONCAT_WS(" ", d.apellido_paterno, d.apellido_materno, d.nombres) AS docente,
                               COALESCE((SELECT SUM(TIME_TO_SEC(TIMEDIFF(h.hora_fin, h.hora_inicio))) FROM horario h WHERE h.id_carga = ch.id_carga), 0) / 3600 AS horas_programadas
                        FROM carga_horaria ch
@@ -299,10 +307,13 @@ function previsualizar_bloque(PDO $db, int $idCarga, mixed $diaIn, mixed $iniIn,
     if ($ini === null || $fin === null) $errores[] = 'Hora de inicio o fin inválida.';
     elseif ($fin <= $ini) $errores[] = 'La hora de fin debe ser posterior a la de inicio.';
     if ($aula !== null) {
-        $q = $db->prepare('SELECT tipo, activa FROM aula WHERE id_aula = ?'); $q->execute([$aula]); $au = $q->fetch();
+        $q = $db->prepare('SELECT codigo_aula, tipo, activa, capacidad FROM aula WHERE id_aula = ?'); $q->execute([$aula]); $au = $q->fetch();
         if (!$au) $errores[] = 'El aula seleccionada no existe.';
         elseif (!(int)$au['activa']) $errores[] = 'El aula seleccionada está fuera de uso.';
         elseif ($carga && $carga['tipo_actividad'] === 'LABORATORIO' && $au['tipo'] !== 'LABORATORIO') $avisos[] = 'Es una clase de laboratorio y el ambiente elegido no es un laboratorio.';
+        // Un laboratorio puede dividir la sección en subgrupos, así que ahí no se compara.
+        if ($au && $carga && $carga['tipo_actividad'] !== 'LABORATORIO' && $au['capacidad'] !== null && (int)$carga['alumnos'] > (int)$au['capacidad'])
+            $avisos[] = 'La sección tiene ' . $carga['alumnos'] . ' alumnos y ' . $au['codigo_aula'] . ' admite ' . $au['capacidad'] . '.';
     } else {
         $avisos[] = 'El bloque quedará sin aula asignada.';
     }
@@ -319,6 +330,7 @@ function previsualizar_bloque(PDO $db, int $idCarga, mixed $diaIn, mixed $iniIn,
         foreach (buscar_coincidencias_grupo($db, $carga, $dia, $ini, $fin, $idHorario) as $t) $avisos[] = $t;
         $sinDisp = horas_no_disponibles($db, $carga['codigo_docente'], (int)$carga['id_periodo'], $dia, $ini, $fin);
         if ($sinDisp) $avisos[] = 'El docente marcó como no disponible: ' . implode(', ', $sinDisp) . '.';
+        foreach (no_lectiva_a_esa_hora($db, $carga['codigo_docente'], (int)$carga['id_periodo'], $dia, $ini, $fin) as $t) $avisos[] = 'El docente tiene ' . $t . ' en su carga no lectiva. Habrá que cambiarla de hora.';
         $duracion = horas_entre($ini, $fin);
         $despues = round((float)$carga['horas_programadas'] - $anterior + $duracion, 2);
         $asignadas = (float)$carga['horas_semanales'];

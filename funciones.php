@@ -25,6 +25,26 @@ function autenticar(): void {
 function autenticar_api(): void {
     if (!conectado()) { responder_json(['ok'=>false,'error'=>'Inicia sesión para continuar.'],401); }
 }
+
+/* ---------- Permisos ----------
+ * conexion.php lee la cuenta en cada solicitud, así que un cambio de permiso rige al instante.
+ * ADMIN: todo. DIRECCION: todo menos las cuentas. DOCENTE: consulta horarios y edita solo lo suyo. */
+const ROLES = ['ADMIN' => 'Administrador', 'DIRECCION' => 'Dirección', 'DOCENTE' => 'Docente'];
+function rol(): string { return $GLOBALS['cuentaActual']['rol'] ?? 'DOCENTE'; }
+function es_admin(): bool { return rol() === 'ADMIN'; }
+function es_personal(): bool { return in_array(rol(), ['ADMIN', 'DIRECCION'], true); }
+/** Código de la ficha vinculada a la cuenta de un docente. */
+function mi_codigo(): string { return rol() === 'DOCENTE' ? (string)($GLOBALS['cuentaActual']['codigo_docente'] ?? '') : ''; }
+function puede_ver_docente(string $codigo): bool { return es_personal() || ($codigo !== '' && $codigo === mi_codigo()); }
+function en_api(): bool { return str_contains(str_replace('\\', '/', (string)($_SERVER['SCRIPT_NAME'] ?? '')), '/api/'); }
+function negar(string $mensaje = 'Tu cuenta no tiene permiso para esto.'): never {
+    if (en_api()) responder_json(['ok' => false, 'error' => $mensaje], 403);
+    flash('error', $mensaje);
+    redireccion(es_personal() ? 'dashboard.php' : 'jornada.php');
+}
+function solo_personal(): void { if (!es_personal()) negar(); }
+function solo_admin(): void { if (!es_admin()) negar(); }
+
 function responder_json(array $data, int $status=200): never {
     http_response_code($status);
     header('Content-Type: application/json; charset=utf-8');

@@ -8,13 +8,37 @@ Hecho para los períodos **2026-I** y **2026-II** de Informática.
 
 - **Horarios.** Arma la semana por ciclo, docente o aula. Impide que un docente, una sección o un aula queden ocupados dos veces.
 - **Propuesta automática.** Busca lugar para las horas pendientes según los cruces y la disponibilidad de cada docente. No guarda nada hasta que se acepta.
-- **Carga.** Asigna qué docente dicta cada sección y cuántas horas, en borrador o aprobada.
-- **Jornada.** Suma clases, preparación y carga no lectiva, y avisa qué falta o qué se pasa de los límites de la RCU 157-2024/UNT.
-- **Declaración.** Genera el formato F01-CAD listo para imprimir y firmar.
+- **Carga.** Asigna qué docente dicta cada sección y cuántas horas, en borrador o aprobada. Guarda el tipo de curso y el número de alumnos de cada sección.
+- **Jornada.** Suma clases, preparación y carga no lectiva, y avisa qué falta o qué se pasa de los límites de la RCU 157-2024/UNT. La carga no lectiva puede llevar día, hora y lugar, y no se cruza con las clases.
+- **Formatos.** Genera la declaración F01-CAD y el horario semanal F03-CAD, listos para imprimir y firmar.
 - **Docentes y aulas.** Fichas, estudios, disponibilidad, tipo de aula y capacidad.
 - **Importar y exportar.** Lee horarios en Excel o CSV, revisa cada fila antes de guardar y exporta en el mismo formato.
 - **Reportes.** Resume la jornada de todos los docentes y la exporta en CSV.
-- **Cuentas.** Registro de usuarios con aprobación.
+- **Cuentas.** Registro de usuarios con aprobación y permisos según el tipo de cuenta.
+
+## Capturas
+
+Tomadas con los docentes ficticios de la base de ejemplo.
+
+**Inicio.** La semana completa y las horas que faltan ubicar.
+
+![Página de inicio con el mosaico semanal de clases](docs/inicio.png)
+
+**Horarios.** Vista por ciclo y sección. Las clases se mueven arrastrándolas.
+
+![Horario del ciclo VI, sección A](docs/horarios.png)
+
+**Jornada.** Clases, preparación y carga no lectiva de un docente en la misma semana.
+
+![Horario semanal de un docente con sus clases y su carga no lectiva](docs/jornada.png)
+
+**Formato F03-CAD.** Se llena solo y queda listo para imprimir.
+
+![Formato F03-CAD de un docente](docs/f03-cad.png)
+
+**En el celular.** El horario se consulta día por día.
+
+<img src="docs/celular.png" alt="Horario de un docente visto en un celular" width="300">
 
 ## Tecnologías
 
@@ -36,7 +60,15 @@ Para leer archivos `.xlsx`, activa `extension=zip` en `php.ini` y reinicia Apach
 
 ## Cuentas
 
-La primera cuenta se crea desde la misma computadora donde está instalado el sistema y entra directamente. Las demás personas se registran desde la pantalla de inicio de sesión y esperan a que alguien con acceso las apruebe en **Cuentas**.
+La primera cuenta se crea desde la misma computadora donde está instalado el sistema y entra directamente. Las demás personas se registran desde la pantalla de inicio de sesión y esperan a que un administrador las apruebe en **Cuentas**. Al aprobar se elige el tipo de cuenta:
+
+| Tipo | Qué puede hacer |
+|---|---|
+| Administrador | Todo, incluidas las cuentas y la actualización de la base de datos |
+| Dirección | Horarios, carga, jornada, docentes, aulas, importación y reportes |
+| Docente | Consultar los horarios, registrar su disponibilidad y su carga no lectiva, e imprimir sus formatos |
+
+La cuenta de un docente se vincula con su ficha y no muestra la jornada, el DNI ni los estudios de los demás.
 
 Si nadie recuerda su contraseña, borra las cuentas desde phpMyAdmin y el sistema volverá a pedir la primera. Los horarios y las cargas no se pierden.
 
@@ -48,7 +80,7 @@ DELETE FROM usuario_sistema;
 
 1. Exporta una copia de la base desde phpMyAdmin.
 2. Reemplaza los archivos del proyecto.
-3. Inicia sesión y pulsa **Actualizar base de datos**. Solo agrega tablas y columnas.
+3. Inicia sesión como administrador y pulsa **Actualizar base de datos**. No borra datos, y las cuentas que ya existían quedan como administrador.
 
 ## Estructura
 
@@ -59,14 +91,12 @@ DELETE FROM usuario_sistema;
 | `lib/` | Reglas de horarios, jornada, propuesta y cuentas |
 | `assets/` | Estilos, JavaScript, tipografía e imágenes |
 | `sql/` | Base de ejemplo y actualizaciones |
+| `docs/` | Capturas de este archivo |
 
 Los límites de horas del reglamento están en `lib/jornada.php`.
 
 ## Límites conocidos
 
-- Todas las cuentas aprobadas tienen los mismos permisos.
-- La carga no lectiva se registra en horas por semana, sin día ni hora.
-- No se registra el número de alumnos ni el tipo de curso: en la declaración se completan a mano.
 - 59 de los 60 cursos del catálogo usan un código temporal (`TMP-…`).
 
 ## Datos de ejemplo

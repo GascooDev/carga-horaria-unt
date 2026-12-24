@@ -13,6 +13,7 @@ $periodos = $conexion->query('SELECT * FROM periodo_academico ORDER BY anio DESC
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $codigo = post_str('codigo_docente'); $destino = (int)post_str('periodo_vista');
+    if (!puede_ver_docente($codigo)) negar();
     try {
         validar_csrf(post_str('csrf')); $id = (int)post_str('id');
         if (!in_array($destino, array_map(static fn($p) => (int)$p['id_periodo'], $periodos), true) || !jornadas_periodo($conexion, $destino, $codigo)) throw new RuntimeException('No se encontró el docente o el período.');
@@ -54,6 +55,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     redireccion('jornada.php?' . http_build_query(['periodo' => $destino, 'docente' => $codigo]));
 }
 
+// Un docente solo ve su propia jornada.
+if (!es_personal()) {
+    if (mi_codigo() === '') {
+        pagina_inicio('Mi jornada', 'jornada'); banda('Mi jornada');
+        echo '<section class="hoja estrecha"><h2>Tu cuenta no tiene una ficha vinculada</h2><p>Pide a un administrador que la vincule con tu ficha de docente en Cuentas.</p></section>';
+        pagina_fin(); exit;
+    }
+    if (($_GET['docente'] ?? mi_codigo()) !== mi_codigo()) negar();
+    $_GET['docente'] = mi_codigo();
+}
+
 $per = periodo_elegido($periodos);
 $perNombre = ''; foreach ($periodos as $p) if ((int)$p['id_periodo'] === $per) $perNombre = nombre_periodo($p);
 $leyenda = '<div class="leyenda"><span><i></i>Teoría</span><span><i class="practica"></i>Práctica</span><span><i class="laboratorio"></i>Laboratorio</span><span><i class="prep"></i>Preparación y evaluación</span><span><i class="nolec"></i>No lectiva</span><span><i class="libre"></i>Sin declarar</span></div>';
@@ -69,14 +81,14 @@ if (is_string($_GET['docente'] ?? null) && ($j = jornadas_periodo($conexion, $pe
     $sel .= '</select></label></form>';
     pagina_inicio('Jornada de ' . $j['docente'], 'jornada');
     banda(e($j['docente']), '<strong>' . num_horas($j['total']) . ($j['jornada'] !== null ? ' de ' . num_horas($j['jornada']) : '') . ' horas</strong> declaradas en ' . e($perNombre) . '. ' . e(condicion_docente($j)) . ', ' . e(nombre_departamento($j['departamento'])) . '.',
-        '<a class="btn" href="jornada.php?periodo=' . $per . '">Todos los docentes</a>' . $sel . '<a class="btn principal" href="declaracion.php?periodo=' . $per . '&amp;docente=' . e(rawurlencode($codigo)) . '">' . icono('imprimir') . 'Declaración</a>');
+        (es_personal() ? '<a class="btn" href="jornada.php?periodo=' . $per . '">Todos los docentes</a>' : '') . $sel . '<a class="btn principal" href="declaracion.php?periodo=' . $per . '&amp;docente=' . e(rawurlencode($codigo)) . '">' . icono('imprimir') . 'Declaración</a>');
     [$texto, $clase] = $j['situacion'];
 ?>
 <section class="hoja"><div class="hoja-cab"><div><h2>Su semana en horas</h2><p class="nota">Cada cuadro es una hora de su jornada.</p></div><span class="estado <?=$clase?>"><?=e($texto)?></span></div>
 <?=mosaico_jornada($j)?><?=$leyenda?></section>
 
 <div class="lateral">
-<section class="hoja"><div class="hoja-cab"><div><h2>Carga académica</h2><?php if ($j['borrador'] > 0): ?><p class="nota">Tiene <?=e(formato_horas($j['borrador']))?> más en borrador. Cuentan cuando se aprueban en <a href="carga.php?periodo=<?=$per?>">Carga</a>.</p><?php endif; ?></div><button class="btn principal" type="button" data-actividad><?=icono('mas')?>Agregar actividad</button></div>
+<section class="hoja"><div class="hoja-cab"><div><h2>Carga académica</h2><?php if ($j['borrador'] > 0): ?><p class="nota">Tiene <?=e(formato_horas($j['borrador']))?> más en borrador. Cuentan cuando se aprueban<?php if (es_personal()): ?> en <a href="carga.php?periodo=<?=$per?>">Carga</a><?php endif; ?>.</p><?php endif; ?></div><button class="btn principal" type="button" data-actividad><?=icono('mas')?>Agregar actividad</button></div>
 <div class="tabla-caja"><table><thead><tr><th>Actividad</th><th class="der">Horas</th><th></th></tr></thead><tbody>
 <tr class="fila-grupo"><td colspan="3">Clases</td></tr>
 <?php if (!$cursos): ?><tr><td colspan="3" class="nota">No tiene clases aprobadas en este período.</td></tr><?php endif; ?>
@@ -92,14 +104,19 @@ if (is_string($_GET['docente'] ?? null) && ($j = jornadas_periodo($conexion, $pe
 </tbody><tfoot><tr><td><strong>Total</strong></td><td class="der num"><strong><?=e(formato_horas($j['total']))?></strong></td><td></td></tr></tfoot></table></div></section>
 
 <aside class="hoja"><h2>Según el reglamento</h2>
-<?php if (!$j['avisos'] && $falta < 0.01): ?><p class="nota" style="margin-top:.8rem">Todo cuadra con los límites de horas.</p><?php endif; ?>
-<?php if ($j['avisos']): ?><ul class="lista" style="margin-top:1rem"><?php foreach ($j['avisos'] as [$t, $grave]): ?><li><span class="<?=$grave ? 'grave' : ''?>"><?=e($t)?></span></li><?php endforeach; ?></ul><?php endif; ?>
-<?php if ($j['jornada'] === null): ?><a class="btn" style="margin-top:1rem" href="index.php?ficha=<?=e(rawurlencode($codigo))?>">Completar su ficha</a>
+<?php if ($falta < 0.01): ?><p class="nota" id="sinAvisos" style="margin-top:.8rem"<?=$j['avisos'] ? ' hidden' : ''?>>Todo cuadra con los límites de horas.</p><?php endif; ?>
+<ul class="lista" id="avisos" style="margin-top:1rem"<?=$j['avisos'] ? '' : ' hidden'?>><?php foreach ($j['avisos'] as [$t, $grave]): ?><li><span class="<?=$grave ? 'grave' : ''?>"><?=e($t)?></span></li><?php endforeach; ?></ul>
+<?php if ($j['jornada'] === null && es_personal()): ?><a class="btn" style="margin-top:1rem" href="index.php?ficha=<?=e(rawurlencode($codigo))?>">Completar su ficha</a>
 <?php elseif ($falta >= 0.01): ?><h3 style="margin-top:1.6rem"><?=$falta == 1 ? 'Falta 1 h' : 'Faltan ' . num_horas($falta) . ' h'?> para completar</h3>
 <?php if ($margenes): ?><p class="nota" style="margin:.3rem 0 .8rem">Puede sumar horas en:</p><ul class="sumar"><?php foreach ($margenes as $k => $h): ?><li><button type="button" class="enlace" data-nueva="<?=$k?>" data-horas="<?=$h?>"><?=e(RUBROS[$k]['nombre'])?></button><span class="nota num">hasta <?=e(formato_horas($h))?></span></li><?php endforeach; ?></ul>
 <?php elseif ($j['maximos'] !== null): ?><p class="nota" style="margin-top:.3rem">Ya llegó al máximo de cada actividad no lectiva. Le corresponde más carga de clases.</p><?php else: ?><p class="nota" style="margin-top:.3rem">El reglamento no fija límites por actividad para su condición y jornada.</p><?php endif; ?><?php endif; ?>
 <p class="nota" style="margin-top:1.6rem">Límites de la RCU 157-2024/UNT.</p></aside>
 </div>
+
+<section class="hoja" id="semana"><div class="hoja-cab"><div><h2>Horario semanal</h2><p class="nota">Haz clic en una hora libre para ubicar la preparación o una actividad. Las horas cuentan en la jornada aunque todavía no tengan día.</p></div>
+<div class="acciones"><a class="btn" href="horario_semanal.php?periodo=<?=$per?>&amp;docente=<?=e(rawurlencode($codigo))?>"><?=icono('imprimir')?>Formato F03-CAD</a><button class="btn principal" type="button" id="ubicar"><?=icono('mas')?>Ubicar actividad</button></div></div>
+<ul class="por-ubicar" id="porUbicar" aria-label="Horas ubicadas por actividad"></ul><div id="grilla"></div></section>
+<?php if (!es_personal()): ?><section class="hoja" id="disponibilidad"></section><?php endif; ?>
 
 <dialog id="dlgActividad" aria-labelledby="tActividad"><div class="dialogo-cab"><div><h2 id="tActividad">Agregar actividad</h2><p><?=e($j['docente'])?></p></div><button class="boton-barra" type="button" data-cerrar aria-label="Cerrar"><?=icono('cerrar')?></button></div>
 <form class="dialogo-cuerpo" method="post"><?=$csrf?><input type="hidden" name="accion" value="guardar"><input type="hidden" name="id">
@@ -114,8 +131,20 @@ if (is_string($_GET['docente'] ?? null) && ($j = jornadas_periodo($conexion, $pe
 <form class="dialogo-cuerpo" method="post"><?=$csrf?><input type="hidden" name="accion" value="preparacion">
   <label>Horas por semana<input type="number" name="horas" min="0" max="40" step="0.5" placeholder="<?=num_horas($j['preparacion_max'])?>, automático"></label><p class="nota">Déjalo vacío para que se calcule según las clases.</p>
   <div class="dialogo-pie"><button class="btn" type="button" data-cerrar>Cancelar</button><button class="btn principal">Guardar</button></div></form></dialog>
-<script>window.UNT_JORNADA = <?=json_script(['cargos' => array_map(static fn($c) => ['nombre' => $c[0], 'rubro' => $c[1], 'min' => $c[2], 'max' => $c[3]], CARGOS), 'investigadores' => INVESTIGADORES, 'maximos' => $j['maximos'] ?: null, 'topes' => INVESTIGACION_MAXIMA, 'ejemplos' => array_map(static fn($r) => $r['ejemplo'], RUBROS)])?>;</script>
-<?php pagina_fin('jornada.js'); exit; }
+<dialog id="dlgBloque" class="angosto" aria-labelledby="tBloque"><div class="dialogo-cab"><h2 id="tBloque">Ubicar actividad</h2><button class="boton-barra" type="button" data-cerrar aria-label="Cerrar"><?=icono('cerrar')?></button></div>
+<form class="dialogo-cuerpo"><input type="hidden" name="id">
+  <label>Actividad<select name="actividad" required></select></label>
+  <label>Día<select name="dia" required><option value="">Elige un día</option><?php for ($d = 1; $d <= 5; $d++): ?><option value="<?=$d?>"><?=DIAS_SEMANA[$d]?></option><?php endfor; ?></select></label>
+  <div class="campos" style="grid-template-columns:1fr 1fr"><label>Inicio<select name="inicio"></select></label><label>Fin<select name="fin"></select></label></div>
+  <label>Lugar<select name="lugar"><option value="">Sin indicar</option><?php foreach (LUGARES as $k => $n): ?><option value="<?=$k?>"><?=$k?>, <?=e($n)?></option><?php endforeach; ?></select></label>
+  <label>Aula u oficina<input name="ambiente" maxlength="40" placeholder="Por ejemplo, Oficina 203"></label>
+  <p class="resultado error" id="errorBloque" role="alert" hidden></p>
+  <div class="dialogo-pie"><button class="btn peligro" type="button" id="quitarBloque">Quitar</button><button class="btn" type="button" data-cerrar>Cancelar</button><button class="btn principal">Guardar</button></div></form></dialog>
+<script>window.UNT_JORNADA = <?=json_script(['periodo' => $per, 'codigo' => $codigo, 'personal' => es_personal(), 'lugar' => lugar_facultad($j['facultad']), 'periodoNombre' => $perNombre,
+    'clases' => array_values(array_filter(eventos_periodo($conexion, $per), static fn($x) => (string)$x['codigo_docente'] === $codigo)), 'bloques' => $j['bloques'],
+    'actividades' => array_merge([['id' => 0, 'nombre' => NOMBRE_PREPARACION, 'detalle' => '', 'horas' => $j['preparacion']]], array_map(static fn($a) => ['id' => $a['id'], 'nombre' => RUBROS[$a['rubro']]['nombre'], 'detalle' => texto_actividad($a), 'horas' => $a['horas']], $j['actividades'])),
+    'cargos' => array_map(static fn($c) => ['nombre' => $c[0], 'rubro' => $c[1], 'min' => $c[2], 'max' => $c[3]], CARGOS), 'investigadores' => INVESTIGADORES, 'maximos' => $j['maximos'] ?: null, 'topes' => INVESTIGACION_MAXIMA, 'ejemplos' => array_map(static fn($r) => $r['ejemplo'], RUBROS)])?>;</script>
+<?php pagina_fin(...array_merge(['grilla.js'], es_personal() ? [] : ['disponibilidad.js'], ['jornada.js'])); exit; }
 
 /* ---------- Todos los docentes ---------- */
 $todos = $per ? jornadas_periodo($conexion, $per) : [];

@@ -17,10 +17,16 @@ $perNombre = ''; foreach ($periodos as $p) if ((int)$p['id_periodo'] === $per) $
 $aulas = array_map(static fn($a) => ['id' => (int)$a['id_aula'], 'codigo' => $a['codigo_aula'], 'tipo' => $a['tipo'], 'activa' => (bool)$a['activa']],
     $conexion->query('SELECT id_aula, codigo_aula, tipo, activa FROM aula ORDER BY codigo_aula')->fetchAll());
 
+// El docente consulta: no recibe las cargas ni la carga no lectiva de los demás.
+$lectura = !es_personal(); $mi = null;
+if ($lectura && mi_codigo() !== '') {
+    $q = $conexion->prepare('SELECT CONCAT(CONCAT_WS(" ", apellido_paterno, apellido_materno), ", ", nombres) FROM docente WHERE codigo_docente = ?'); $q->execute([mi_codigo()]);
+    $mi = ['codigo' => mi_codigo(), 'nombre' => $q->fetchColumn()];
+}
 pagina_inicio('Horarios', 'horarios');
-banda('Horarios <span class="solo-impresion">' . e($perNombre) . '</span>', '<span id="resumen"></span>', selector_periodo($periodos, $per)
+banda('Horarios <span class="solo-impresion">' . e($perNombre) . '</span>', '<span id="resumen"></span>', selector_periodo($periodos, $per) . ($lectura ? '' : ''
     . '<button class="btn" type="button" id="abrirPropuesta" hidden>' . icono('propuesta') . 'Proponer horario</button>'
-    . '<button class="btn principal" type="button" id="nuevaClase">' . icono('mas') . 'Ubicar clase</button>');
+    . '<button class="btn principal" type="button" id="nuevaClase">' . icono('mas') . 'Ubicar clase</button>'));
 ?>
 <div class="lateral">
   <section class="hoja" aria-label="Horario semanal">
@@ -34,7 +40,7 @@ banda('Horarios <span class="solo-impresion">' . e($perNombre) . '</span>', '<sp
         <button class="btn" type="button" id="docSiguiente" aria-label="Docente siguiente"><?=icono('der')?></button>
       </div>
       <div class="acciones" style="margin-left:auto">
-        <a class="btn chico" href="exportar.php?periodo=<?=$per?>"><?=icono('bajar')?>Exportar</a>
+        <?php if (!$lectura): ?><a class="btn chico" href="exportar.php?periodo=<?=$per?>"><?=icono('bajar')?>Exportar</a><?php endif; ?>
         <button class="btn chico" type="button" data-imprimir><?=icono('imprimir')?>Imprimir</button>
       </div>
     </div>
@@ -42,7 +48,7 @@ banda('Horarios <span class="solo-impresion">' . e($perNombre) . '</span>', '<sp
     <div class="opciones" id="opciones2" role="group" hidden></div>
     <h2 id="tituloVista" style="margin-bottom:1rem" aria-live="polite"></h2>
     <div id="grilla"></div>
-    <div class="leyenda" style="margin-top:1.2rem"><span><i></i>Teoría</span><span><i class="practica"></i>Práctica</span><span><i class="laboratorio"></i>Laboratorio</span><span id="leyOcupado" hidden><i class="ocupado"></i>Docente o sección ocupados</span><span id="leyPropuesta" hidden><i class="prev"></i>Propuesta sin guardar</span></div>
+    <div class="leyenda" style="margin-top:1.2rem"><span><i></i>Teoría</span><span><i class="practica"></i>Práctica</span><span><i class="laboratorio"></i>Laboratorio</span><span class="ley-nolec" hidden><i class="prep"></i>Preparación y evaluación</span><span class="ley-nolec" hidden><i class="nolec"></i>No lectiva</span><span id="leyOcupado" hidden><i class="ocupado"></i>Docente o sección ocupados</span><span id="leyPropuesta" hidden><i class="prev"></i>Propuesta sin guardar</span></div>
     <div class="barra-propuesta" id="barraPropuesta" hidden><strong id="textoPropuesta"></strong>
       <div class="acciones"><button class="btn" type="button" id="descartarPropuesta">Descartar</button><button class="btn" type="button" id="otraPropuesta">Otra propuesta</button><button class="btn principal" type="button" id="aceptarPropuesta">Guardar propuesta</button></div></div>
   </section>
@@ -62,6 +68,7 @@ banda('Horarios <span class="solo-impresion">' . e($perNombre) . '</span>', '<sp
     <div class="dialogo-pie"><button class="btn" type="button" data-cerrar>Cancelar</button><button class="btn principal" id="calcularPropuesta">Buscar propuesta</button></div>
   </form>
 </dialog>
-<script>window.UNT_HORARIOS = <?=json_script(['periodo' => $per, 'eventos' => $per ? eventos_periodo($conexion, $per) : [], 'cargas' => $per ? cargas_periodo($conexion, $per) : [],
-    'aulas' => $aulas, 'carga' => $idCarga, 'proponer' => isset($_GET['proponer'])])?>;</script>
+<script>window.UNT_HORARIOS = <?=json_script(['periodo' => $per, 'eventos' => $per ? eventos_periodo($conexion, $per) : [], 'cargas' => $per && !$lectura ? cargas_periodo($conexion, $per) : [],
+    'noLectiva' => $per && (!$lectura || $mi) ? bloques_no_lectivos($conexion, $per, $lectura ? mi_codigo() : null) : [], 'lectura' => $lectura, 'mi' => $mi,
+    'aulas' => $aulas, 'carga' => $idCarga, 'proponer' => !$lectura && isset($_GET['proponer'])])?>;</script>
 <?php pagina_fin('grilla.js', 'horarios.js');

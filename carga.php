@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/funciones.php'; autenticar();
-require_once __DIR__ . '/conexion.php';
+require_once __DIR__ . '/conexion.php'; solo_personal();
 require_once __DIR__ . '/plantilla.php';
 require_once __DIR__ . '/lib/esquema.php';
 require_once __DIR__ . '/lib/horarios.php';
@@ -15,6 +15,17 @@ function leer_horas(string $v): float {
     $h = (float)str_replace(',', '.', $v);
     if ($h < 0.5 || $h > 99 || fmod($h * 2, 1.0) !== 0.0) throw new RuntimeException('Las horas van de 0.5 a 99, en medias horas.');
     return $h;
+}
+
+/** Número de alumnos escrito por el usuario; vacío = sin registrar. */
+function leer_alumnos(string $v): ?int {
+    if ($v === '') return null;
+    if (!ctype_digit($v) || (int)$v > 999) throw new RuntimeException('El número de alumnos va de 0 a 999.');
+    return (int)$v;
+}
+function leer_tipo_curso(string $v): ?string {
+    if ($v === '') return null;
+    return isset(TIPOS_CURSO[$v]) ? $v : throw new RuntimeException('Elige un tipo de curso de la lista.');
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -51,9 +62,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $ancla = '#catalogos';
                 $asig = post_str('codigo_asignatura'); $esc = (int)post_str('id_escuela'); $p = (int)post_str('id_periodo'); $et = mb_strtoupper(post_str('etiqueta'));
                 if (!$asig || !$esc || !$p || $et === '' || mb_strlen($et) > 15) throw new RuntimeException('Completa los datos de la sección.');
-                $conexion->prepare('INSERT INTO seccion (codigo_asignatura, id_escuela, id_periodo, etiqueta) VALUES (?,?,?,?)')->execute([$asig, $esc, $p, $et]);
+                $conexion->prepare('INSERT INTO seccion (codigo_asignatura, id_escuela, id_periodo, etiqueta, tipo_curso, alumnos) VALUES (?,?,?,?,?,?)')->execute([$asig, $esc, $p, $et, leer_tipo_curso(post_str('tipo_curso')), leer_alumnos(post_str('alumnos'))]);
                 $perDestino = $p;
                 flash('ok', 'Sección registrada. Ya puedes asignarle un docente.'); break;
+            case 'secciones':
+                // Llegan solo los campos que cambiaron: así dos personas pueden completar la lista a la vez.
+                $ancla = '#secciones'; $cambios = [];
+                foreach (['tipo_curso' => 'leer_tipo_curso', 'alumnos' => 'leer_alumnos'] as $campo => $leer)
+                    foreach (is_array($_POST[$campo] ?? null) ? $_POST[$campo] : [] as $id => $v) $cambios[] = [$campo, (int)$id, $leer(is_string($v) ? trim($v) : '')];
+                $conexion->beginTransaction(); $tocadas = [];
+                foreach ($cambios as [$campo, $id, $v]) {
+                    $q = $conexion->prepare("UPDATE seccion SET $campo = ? WHERE id_seccion = ? AND id_periodo = ?"); $q->execute([$v, $id, $perDestino]);
+                    if ($q->rowCount()) $tocadas[$id] = true;
+                }
+                $conexion->commit(); $n = count($tocadas);
+                flash($n ? 'ok' : 'info', $n ? ($n === 1 ? '1 sección actualizada.' : $n . ' secciones actualizadas.') : 'No había cambios que guardar.'); break;
             case 'carga':
                 $doc = post_str('codigo_docente'); $sec = (int)post_str('id_seccion'); $act = post_str('tipo_actividad'); $horas = leer_horas(post_str('horas_semanales'));
                 if (!$doc || !$sec || !isset(TIPOS_ACTIVIDAD[$act])) throw new RuntimeException('Elige docente, sección y actividad.');
@@ -102,10 +125,12 @@ $facultades = $conexion->query('SELECT * FROM facultad ORDER BY nombre')->fetchA
 $escuelas = $conexion->query('SELECT * FROM escuela ORDER BY nombre')->fetchAll();
 $depts = $conexion->query('SELECT * FROM departamento ORDER BY nombre')->fetchAll();
 $asigs = $conexion->query('SELECT * FROM asignatura ORDER BY nombre')->fetchAll();
-$q = $conexion->prepare('SELECT s.id_seccion, s.etiqueta, a.nombre AS asignatura, m.ciclo_malla FROM seccion s JOIN asignatura a ON a.codigo_asignatura = s.codigo_asignatura
+$q = $conexion->prepare('SELECT s.id_seccion, s.etiqueta, s.tipo_curso, s.alumnos, a.nombre AS asignatura, m.ciclo_malla FROM seccion s JOIN asignatura a ON a.codigo_asignatura = s.codigo_asignatura
     LEFT JOIN malla_curricular m ON m.id_escuela = s.id_escuela AND m.codigo_asignatura = s.codigo_asignatura WHERE s.id_periodo = ? ORDER BY m.ciclo_malla IS NULL, m.ciclo_malla, a.nombre, s.etiqueta');
 $q->execute([$per]); $secciones = [];
 foreach ($q as $s) $secciones[$s['ciclo_malla'] ? 'Ciclo ' . romano((int)$s['ciclo_malla']) : 'Sin ciclo'][] = $s;
+$sinDatos = count(array_filter(array_merge(...array_values($secciones ?: [[]])), static fn($s) => $s['tipo_curso'] === null || $s['alumnos'] === null));
+$sinTipo = in_array(null, array_column(array_merge(...array_values($secciones ?: [[]])), 'tipo_curso'), true);
 $docs = $conexion->query('SELECT codigo_docente, CONCAT_WS(" ", apellido_paterno, apellido_materno, nombres) AS nombre FROM docente WHERE activo = 1 ORDER BY nombre')->fetchAll();
 $cargas = cargas_periodo($conexion, $per);
 $q = $conexion->prepare('SELECT ch.id_carga AS id, CONCAT_WS(" ", d.apellido_paterno, d.apellido_materno, d.nombres) AS docente, d.codigo_docente, a.nombre AS asignatura, s.etiqueta AS seccion, ch.tipo_actividad AS tipo,
@@ -152,12 +177,25 @@ banda('Carga horaria', $vivas ? '<strong>' . $num(array_sum(array_column($vivas,
     <select class="corto" name="estado" data-enviar aria-label="Estado de <?=e($c['asignatura'] . ' ' . $c['seccion'])?>"><?php foreach (ESTADOS_CARGA as $k => $n): ?><option value="<?=$k?>"<?=$c['estado'] === $k ? ' selected' : ''?>><?=$n?></option><?php endforeach; ?></select><noscript><button class="btn chico">Guardar</button></noscript></form></td></tr>
 <?php endforeach; ?><tr id="sinFilas" hidden><td colspan="6" class="vacio-tabla">Ninguna carga coincide con estos filtros.</td></tr></tbody></table></div></section>
 
+<?php if ($secciones): ?><section class="hoja" id="secciones"><div class="hoja-cab"><div><h2>Secciones del período</h2><p class="nota">El tipo de curso y los alumnos salen en la declaración de cada docente. <?=$sinDatos ? 'Falta completar ' . ($sinDatos === 1 ? '1 sección.' : $sinDatos . ' secciones.') : 'Todas están completas.'?></p></div></div>
+<div class="filtros"><label class="busca">Buscar<input type="search" id="sTexto" placeholder="Asignatura o sección" autocomplete="off"></label><?php if ($sinDatos): ?><label class="marcar"><input type="checkbox" id="sFaltan">Solo las que faltan</label><?php endif; if ($sinTipo): ?><button class="btn" type="button" id="sObligatorio" title="Pone Obligatorio, o Repetición en la sección R. Nada se guarda hasta que lo confirmes.">Completar los tipos que faltan</button><?php endif; ?></div>
+<form method="post" id="formSecciones"><?=$csrf?><input type="hidden" name="accion" value="secciones">
+<div class="tabla-caja"><table id="tSecciones"><thead><tr><th>Asignatura</th><th>Sección</th><th>Tipo de curso</th><th>Alumnos</th></tr></thead><tbody>
+<?php foreach ($secciones as $g => $l): ?><tr class="fila-grupo" data-grupo="<?=e($g)?>"><td colspan="4"><?=e($g)?></td></tr>
+<?php foreach ($l as $s): $id = (int)$s['id_seccion']; $quien = $s['asignatura'] . ', sección ' . $s['etiqueta']; $al = $s['alumnos']; ?>
+<tr data-de="<?=e($g)?>" data-texto="<?=e($s['asignatura'] . ' ' . $s['etiqueta'] . ' ' . $g)?>"<?=$s['tipo_curso'] === null || $al === null ? ' data-falta' : ''?>><td><strong><?=e($s['asignatura'])?></strong></td><td><?=e($s['etiqueta'])?></td>
+<td><select class="corto" name="tipo_curso[<?=$id?>]" aria-label="Tipo de curso, <?=e($quien)?>"><option value="">Sin definir</option><?php foreach (TIPOS_CURSO as $k => $n): ?><option value="<?=$k?>"<?=$s['tipo_curso'] === $k ? ' selected' : ''?>><?=$n?></option><?php endforeach; ?></select></td>
+<td><input class="corto" type="number" name="alumnos[<?=$id?>]" min="0" max="999" value="<?=e($al)?>" aria-label="Alumnos, <?=e($quien)?>"><?php if ($al !== null && ((int)$al < ALUMNOS_MIN || (int)$al > ALUMNOS_MAX)): ?><span class="sub"><?=(int)$al < ALUMNOS_MIN ? 'El mínimo es ' . ALUMNOS_MIN : 'El máximo es ' . ALUMNOS_MAX?></span><?php endif; ?></td></tr>
+<?php endforeach; endforeach; ?><tr id="sSin" hidden><td colspan="4" class="vacio-tabla">Ninguna sección coincide.</td></tr></tbody></table></div>
+<div class="fija acciones"><button class="btn principal">Guardar secciones</button><span class="nota" id="sCambios" aria-live="polite"></span></div></form></section><?php endif; ?>
+
 <section class="hoja" id="catalogos"><div class="hoja-cab"><div><h2>Períodos, asignaturas y secciones</h2><p class="nota">Lo que necesitas registrar antes de asignar docentes.</p></div></div>
 <div class="dos catalogos">
   <form method="post" class="pila"><?=$csrf?><input type="hidden" name="accion" value="seccion"><h3>Nueva sección</h3>
     <label>Asignatura<select name="codigo_asignatura" required><option value="">Elige una asignatura</option><?php foreach ($asigs as $v): ?><option value="<?=e($v['codigo_asignatura'])?>"><?=e($v['nombre'])?></option><?php endforeach; ?></select></label>
     <label>Escuela<select name="id_escuela" required><?php foreach ($escuelas as $v): ?><option value="<?=e($v['id_escuela'])?>"><?=e($v['nombre'])?></option><?php endforeach; ?></select></label>
-    <div class="campos"><label>Período<select name="id_periodo" required><?php foreach ($periodos as $v): ?><option value="<?=e($v['id_periodo'])?>"<?=$per === (int)$v['id_periodo'] ? ' selected' : ''?>><?=e(nombre_periodo($v))?></option><?php endforeach; ?></select></label><label>Sección<input name="etiqueta" placeholder="A, B, L1" maxlength="15" required></label></div>
+    <div class="campos"><label>Período<select name="id_periodo" required><?php foreach ($periodos as $v): ?><option value="<?=e($v['id_periodo'])?>"<?=$per === (int)$v['id_periodo'] ? ' selected' : ''?>><?=e(nombre_periodo($v))?></option><?php endforeach; ?></select></label><label>Sección<input name="etiqueta" placeholder="A, B, L1" maxlength="15" required></label>
+    <label>Tipo de curso<select name="tipo_curso"><option value="">Sin definir</option><?php foreach (TIPOS_CURSO as $k => $n): ?><option value="<?=$k?>"><?=$n?></option><?php endforeach; ?></select></label><label>Alumnos<input type="number" name="alumnos" min="0" max="999"></label></div>
     <button class="btn">Agregar sección</button></form>
   <form method="post" class="pila"><?=$csrf?><input type="hidden" name="accion" value="asignatura"><h3>Nueva asignatura</h3>
     <div class="campos"><label>Código<input name="codigo_asignatura" maxlength="20" required></label><label>Nombre<input name="nombre" maxlength="160" required></label></div>

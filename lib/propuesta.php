@@ -7,7 +7,7 @@ declare(strict_types=1);
  * 1. Construcción: primero las sesiones con menos lugares posibles.
  * 2. Mejora: se retira una parte al azar y se vuelve a ubicar; se conserva el resultado si no empeora.
  *
- * Reglas obligatorias: docente, sección y aula libres; horas no disponibles del docente;
+ * Reglas obligatorias: docente, sección y aula libres; horas no disponibles y carga no lectiva del docente;
  * y que un mismo ciclo y sección no tenga dos clases a la vez (salvo dos laboratorios).
  * Preferencias (costo): pocos huecos, días equilibrados, horas preferidas, laboratorio en laboratorio.
  *
@@ -70,6 +70,12 @@ final class GeneradorPropuesta
         $m = self::mascara($hora * 60, ($hora + 1) * 60);
         if ($estado === 'NO_DISPONIBLE') $this->vetadas[$docente][$dia] = ($this->vetadas[$docente][$dia] ?? 0) | $m;
         else $this->preferidas[$docente][$dia] = ($this->preferidas[$docente][$dia] ?? 0) | $m;
+    }
+
+    /** Horas ocupadas por la carga no lectiva del docente. */
+    public function noLectiva(array $b): void
+    {
+        $this->vetadas[$b['codigo_docente']][$b['dia']] = ($this->vetadas[$b['codigo_docente']][$b['dia']] ?? 0) | self::mascara(minutos_de($b['inicio']), minutos_de($b['fin']));
     }
 
     /** Divide las horas pendientes de una carga en sesiones de hasta $maxBloque horas. */
@@ -269,6 +275,7 @@ function proponer_horario(PDO $db, int $periodo, array $opc, float $segundos = 1
     $q = $db->prepare('SELECT codigo_docente, dia_semana, hora, estado FROM disponibilidad_docente WHERE id_periodo = ?');
     $q->execute([$periodo]);
     foreach ($q as $d) $gen->disponibilidad($d['codigo_docente'], (int)$d['dia_semana'], (int)$d['hora'], $d['estado']);
+    foreach (bloques_no_lectivos($db, $periodo) as $b) $gen->noLectiva($b);
     foreach ($cargas as $c) $gen->agregarCarga($c, $max);
 
     $r = $gen->resolver($segundos);

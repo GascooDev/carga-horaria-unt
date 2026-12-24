@@ -17,14 +17,15 @@ try {
     exit('No se pudo conectar a la base de datos. Verifica XAMPP, MySQL y config.php.');
 }
 // Una cuenta quitada o desactivada pierde el acceso al instante, aunque tenga la sesión abierta.
+$cuentaActual = null;
 if (function_exists('conectado') && conectado()) {
     $q = $conexion->prepare('SELECT * FROM usuario_sistema WHERE id_usuario = ?');
     $q->execute([(int)$_SESSION['user_id']]);
-    $cuenta = $q->fetch();
-    if (!$cuenta || !($cuenta['activo'] ?? 1)) {
+    $cuentaActual = $q->fetch() ?: null;
+    if (!$cuentaActual || !($cuentaActual['activo'] ?? 1)) {
         unset($_SESSION['user_id'], $_SESSION['user_name']);
-        if (str_contains(str_replace('\\', '/', (string)($_SERVER['SCRIPT_NAME'] ?? '')), '/api/')) autenticar_api();
+        if (en_api()) autenticar_api();
         autenticar();
     }
-    unset($q, $cuenta);
+    unset($q, $cuentaActual['password_hash']);
 }

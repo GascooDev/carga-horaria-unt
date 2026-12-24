@@ -2,7 +2,7 @@
 declare(strict_types=1);
 // Horario del período en CSV, con las mismas columnas que acepta Importar.
 require_once __DIR__ . '/funciones.php'; autenticar();
-require_once __DIR__ . '/conexion.php';
+require_once __DIR__ . '/conexion.php'; solo_personal();
 require_once __DIR__ . '/lib/horarios.php';
 
 $per = (int)($_GET['periodo'] ?? 0);

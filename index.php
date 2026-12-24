@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/funciones.php'; autenticar();
-require_once __DIR__ . '/conexion.php';
+require_once __DIR__ . '/conexion.php'; solo_personal();
 require_once __DIR__ . '/plantilla.php';
 require_once __DIR__ . '/lib/esquema.php';
 require_once __DIR__ . '/lib/horarios.php';
@@ -68,4 +68,4 @@ banda('Docentes', '<span id="resumen">Cargando el directorio…</span>', '<butto
 <script>window.UNT_DOCENTES = <?=json_script(['niveles' => $niveles, 'periodos' => $periodos, 'horas' => (object)$horas,
     'deptos' => (object)array_map('nombre_departamento', array_column($depts, 'nombre', 'id_departamento')),
     'facultades' => (object)array_map('nombre_departamento', array_column($depts, 'facultad', 'id_departamento'))])?>;</script>
-<?php pagina_fin('docentes.js');
+<?php pagina_fin('disponibilidad.js', 'docentes.js');

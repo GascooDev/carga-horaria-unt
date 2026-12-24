@@ -6,6 +6,7 @@ require_once dirname(__DIR__) . '/conexion.php';
 autenticar_api();
 try {
     if ($_SERVER['REQUEST_METHOD'] === 'GET') {
+        if (!puede_ver_docente((string)($_GET['codigo'] ?? ''))) negar();
         $q = $conexion->prepare('SELECT dia_semana AS dia, hora, estado FROM disponibilidad_docente WHERE codigo_docente = ? AND id_periodo = ?');
         $q->execute([(string)($_GET['codigo'] ?? ''), (int)($_GET['periodo'] ?? 0)]);
         responder_json(['ok' => true, 'celdas' => $q->fetchAll()]);
@@ -13,6 +14,7 @@ try {
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') responder_json(['ok' => false, 'error' => 'Método no permitido.'], 405);
     $p = leer_json(30000);
     $codigo = (string)($p['codigo_docente'] ?? ''); $periodo = (int)($p['periodo'] ?? 0);
+    if (!puede_ver_docente($codigo)) negar();
     $q = $conexion->prepare('SELECT (SELECT COUNT(*) FROM docente WHERE codigo_docente = ?) + (SELECT COUNT(*) FROM periodo_academico WHERE id_periodo = ?)');
     $q->execute([$codigo, $periodo]);
     if ((int)$q->fetchColumn() !== 2) throw new InvalidArgumentException('Docente o período inválido.');

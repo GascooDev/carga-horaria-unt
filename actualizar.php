@@ -2,7 +2,7 @@
 declare(strict_types=1);
 // Aplica las migraciones pendientes. Solo con sesión iniciada y mediante formulario.
 require_once __DIR__ . '/funciones.php'; autenticar();
-require_once __DIR__ . '/conexion.php';
+require_once __DIR__ . '/conexion.php'; solo_admin();
 require_once __DIR__ . '/lib/esquema.php';
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') redireccion('dashboard.php');
 try {

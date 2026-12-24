@@ -2,7 +2,7 @@
 declare(strict_types=1);
 require_once dirname(__DIR__).'/funciones.php';
 require_once dirname(__DIR__).'/conexion.php';
-autenticar_api();
+autenticar_api(); solo_personal();
 if($_SERVER['REQUEST_METHOD']!=='POST') responder_json(['ok'=>false,'error'=>'Método no permitido.'],405);
 try {
     validar_csrf($_SERVER['HTTP_X_CSRF_TOKEN']??null);

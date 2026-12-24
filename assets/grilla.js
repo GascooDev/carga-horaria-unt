@@ -1,6 +1,7 @@
 /* Grilla semanal. Una tesela por clase.
    UNTGrilla.render(caja, eventos, opciones)
    evento:   {id, dia 1-7, inicio 'HH:MM', fin, asignatura, seccion, ciclo, tipo, docente, docente_corto, aula, marca:''|'previa'|'cruce'|'tenue'|'elegida', movible}
+             o el que devuelve noLectiva(bloque)
    opciones: mural (sin texto, para ver toda la semana), ver ('ciclo'|'docente'|'aula'|'todo'), sombras [{dia,inicio,fin,clase}],
              onClase(ev), onHueco(dia, 'HH:MM'), onMover(ev, dia, 'HH:MM')
 */
@@ -34,7 +35,11 @@
     return res;
   }
 
+  // Bloque de carga no lectiva con la forma de un evento. Su id empieza con "n" para no chocar con el de una clase.
+  const noLectiva = b => ({ id: `n${b.id}`, bloque: b, dia: b.dia, inicio: b.inicio, fin: b.fin, tipo: b.actividad ? 'nolec' : 'prep', titulo: b.nombre, lineas: [b.detalle, [b.lugar, b.ambiente].filter(Boolean).join(', ')].filter(Boolean) });
+
   function descripcion(ev) {
+    if (ev.lineas) return [ev.titulo, `${DIAS[ev.dia]} ${ev.inicio} a ${ev.fin}`, ...ev.lineas].join('\n');
     const nota = { previa: 'Propuesta', cruce: 'Con cruce' }[ev.marca];
     return [`${ev.titulo ?? `${ev.asignatura}, ${grupo(ev)}`}`, `${TIPOS[ev.tipo] ?? 'Actividad sin definir'}. ${DIAS[ev.dia]} ${ev.inicio} a ${ev.fin}`,
       ev.docente, ev.aula ? `Ambiente ${ev.aula}` : 'Sin aula', nota].filter(Boolean).join('\n');
@@ -42,7 +47,7 @@
 
   function contenido(ev, ver, alto) {
     const lugar = ev.aula || 'Sin aula';
-    const linea = {
+    const linea = ev.lineas ?? {
       docente: [grupo(ev), lugar], aula: [grupo(ev), ev.docente_corto],
       ciclo: [lugar, ev.docente_corto],
     }[ver] ?? [`${grupo(ev)}, ${lugar}`, ev.docente_corto];
@@ -158,5 +163,5 @@
     caja.replaceChildren(...partes, marco); marco.scrollLeft = izq;
   }
 
-  window.UNTGrilla = { render, DIAS, min, hhmm };
+  window.UNTGrilla = { render, noLectiva, DIAS, min, hhmm };
 })();

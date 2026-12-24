@@ -28,6 +28,7 @@
   const docentes = () => {
     const d = new Map();
     for (const o of [...cargas.values(), ...eventos]) if (!d.has(o.codigo_docente)) d.set(o.codigo_docente, o.docente);
+    if (cfg.mi && !d.has(cfg.mi.codigo)) d.set(cfg.mi.codigo, cfg.mi.nombre);
     return [...d].sort((a, b) => orden(a[1], b[1]));
   };
   const enVista = o => {
@@ -94,6 +95,7 @@
     if (!carga) return [];
     const r = eventos.filter(e => e.id !== idHorario && !enVista(e) && (e.codigo_docente === carga.codigo_docente || e.id_seccion === carga.id_seccion))
       .map(e => ({ dia: e.dia, inicio: e.inicio, fin: e.fin }));
+    if (vista.ver !== 'docente') for (const b of cfg.noLectiva) if (b.codigo_docente === carga.codigo_docente) r.push({ dia: b.dia, inicio: b.inicio, fin: b.fin });
     for (const d of disponibilidad.get(carga.codigo_docente) ?? []) r.push({ dia: Number(d.dia), inicio: hhmm(d.hora * 60), fin: hhmm(d.hora * 60 + 60), clase: d.estado === 'PREFERIDA' ? 'preferida' : '' });
     return r;
   }
@@ -101,17 +103,21 @@
 
   function pintarGrilla() {
     const mural = vista.ver === 'todo';
-    const lista = eventos.filter(e => enVista(e) && e.id !== editor?.id_horario).map(e => ({ ...e, movible: !propuesta, marca: e.id === elegido ? 'elegida' : '' }));
+    const lista = eventos.filter(e => enVista(e) && e.id !== editor?.id_horario).map(e => ({ ...e, movible: !propuesta && !cfg.lectura, marca: e.id === elegido ? 'elegida' : '' }));
+    const otras = vista.ver === 'docente' ? cfg.noLectiva.filter(b => b.codigo_docente === vista.id).map(b => ({ ...UNTGrilla.noLectiva(b), marca: `n${b.id}` === elegido ? 'elegida' : '' })) : [];
+    lista.push(...otras);
     if (propuesta) propuesta.bloques.forEach((b, i) => { const v = comoEvento(`p${i}`, b, 'previa'); if (enVista(v)) lista.push(v); });
     if (editor?.id_carga && editor.dia && editor.fin > editor.inicio) lista.push(comoEvento('editor', editor, editor.estado === 'error' ? 'cruce' : 'previa'));
     const s = editor ? sombras(cargas.get(editor.id_carga), editor.id_horario) : [];
     UNTGrilla.render($('grilla'), lista, {
       mural, ver: vista.ver, sombras: s,
-      onClase: abrirClase, onHueco: mural || propuesta ? null : (dia, inicio) => abrirEditor({ dia, inicio }), onMover: moverClase,
+      onClase: abrirClase, onHueco: mural || propuesta || cfg.lectura ? null : (dia, inicio) => abrirEditor({ dia, inicio }), onMover: moverClase,
     });
+    document.querySelectorAll('.ley-nolec').forEach(l => { l.hidden = !otras.length; });
     $('leyOcupado').hidden = !s.length; $('leyPropuesta').hidden = !propuesta && !editor;
   }
   function pintarResumen() {
+    if (cfg.lectura) return $('resumen').replaceChildren(el('strong', {}, plural(eventos.length, 'clase', 'clases')), ' en la semana.');
     let a = 0, p = 0; for (const c of cargas.values()) { a += c.horas; p += Math.min(c.horas, c.programadas); }
     const f = Math.round((a - p) * 100) / 100;
     $('resumen').replaceChildren(el('strong', {}, plural(eventos.length, 'clase', 'clases')), ` en la semana. ${f ? `Faltan ubicar ${horas(f)} de ${horas(a)}.` : a ? `Las ${horas(a)} asignadas tienen día y hora.` : 'Aún no hay cargas asignadas en este período.'}`);
@@ -130,6 +136,7 @@
 
   function pintarPanel() {
     if (propuesta) return panelPropuesta();
+    if (cfg.lectura) return poner(el('h2', {}, 'Detalle'), el('p', { className: 'nota' }, 'Haz clic en una clase para ver su docente, grupo y aula.'));
     const lista = [...cargas.values()].filter(c => pendiente(c) > 0).sort((a, b) => enVista(b) - enVista(a) || orden(a.asignatura, b.asignatura));
     if (!lista.length) {
       poner(el('h2', {}, 'Todo ubicado'), el('p', { className: 'nota' }, cargas.size
@@ -153,16 +160,23 @@
     if (String(ev.id).startsWith('p')) return panelBloquePropuesto(Number(String(ev.id).slice(1)));
     if (propuesta) return mensaje('Guarda o descarta la propuesta antes de editar otras clases.');
     editor = null; elegido = ev.id; pintarGrilla();
+    if (ev.bloque) {
+      const b = ev.bloque;
+      poner(el('h2', {}, b.nombre), el('dl', { className: 'ficha' }, ...[['Horario', `${DIAS[b.dia]}, ${b.inicio} a ${b.fin}`], ['Detalle', b.detalle], ['Lugar', [b.lugar, b.ambiente].filter(Boolean).join(', ')]].filter(x => x[1]).flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)])),
+        el('div', { className: 'acciones', style: { 'margin-top': '1.4rem' } }, el('a', { className: 'btn', href: `jornada.php?periodo=${cfg.periodo}&docente=${encodeURIComponent(b.codigo_docente)}#semana` }, 'Cambiar en Jornada'), el('button', { type: 'button', className: 'enlace tenue', onclick: cerrar }, 'Cerrar')));
+      return mostrarPanel();
+    }
     ev = eventos.find(e => e.id === ev.id);
     const c = cargas.get(ev.id_carga);
     const enlace = (texto, ver, id) => el('button', { type: 'button', className: 'enlace', style: { padding: 0, 'text-align': 'left' }, onclick: () => { ir(ver, id); } }, texto);
     const ficha = [['Actividad', el('span', { className: `tipo ${ev.tipo.toLowerCase()}` }, TIPOS[ev.tipo])], ['Horario', `${DIAS[ev.dia]}, ${ev.inicio} a ${ev.fin}`],
       ['Docente', enlace(ev.docente, 'docente', ev.codigo_docente)], ['Grupo', enlace(ev.ciclo ? `${nombreCiclo(ev.ciclo)}, sección ${ev.seccion}` : `Sección ${ev.seccion}`, 'ciclo', clave(ev))],
-      ['Aula', ev.id_aula ? enlace(ev.aula, 'aula', String(ev.id_aula)) : 'Sin aula'], ['Carga', c ? `${horas(c.programadas)} ubicadas de ${horas(c.horas)}` : '']];
+      ['Aula', ev.id_aula ? enlace(ev.aula, 'aula', String(ev.id_aula)) : 'Sin aula']];
+    if (c) ficha.push(['Carga', `${horas(c.programadas)} ubicadas de ${horas(c.horas)}`]);
     poner(el('h2', { tabIndex: -1 }, ev.asignatura), el('dl', { className: 'ficha' }, ...ficha.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)])),
       el('div', { className: 'acciones', style: { 'margin-top': '1.4rem' } },
-        el('button', { type: 'button', className: 'btn principal', onclick: () => abrirEditor({ ...ev, id_horario: ev.id }) }, 'Cambiar'),
-        el('button', { type: 'button', className: 'btn peligro', onclick: () => quitar(ev) }, 'Quitar'),
+        cfg.lectura ? null : el('button', { type: 'button', className: 'btn principal', onclick: () => abrirEditor({ ...ev, id_horario: ev.id }) }, 'Cambiar'),
+        cfg.lectura ? null : el('button', { type: 'button', className: 'btn peligro', onclick: () => quitar(ev) }, 'Quitar'),
         el('button', { type: 'button', className: 'enlace tenue', onclick: cerrar }, 'Cerrar')));
     mostrarPanel();
   }
@@ -362,7 +376,7 @@
   $('docente').addEventListener('change', e => ir('docente', e.target.value));
   const paso = n => { const l = docentes(), i = l.findIndex(d => d[0] === vista.id); if (l.length) ir('docente', l[(i + n + l.length) % l.length][0]); };
   $('docAnterior').addEventListener('click', () => paso(-1)); $('docSiguiente').addEventListener('click', () => paso(1));
-  $('nuevaClase').addEventListener('click', () => abrirEditor({})); $('abrirPropuesta').addEventListener('click', abrirPropuesta);
+  $('nuevaClase')?.addEventListener('click', () => abrirEditor({})); $('abrirPropuesta')?.addEventListener('click', abrirPropuesta);
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && (editor || elegido) && !document.querySelector('dialog[open]')) cerrar(); });
   addEventListener('beforeunload', e => { if (propuesta) e.preventDefault(); });
 
@@ -371,6 +385,6 @@
     ir('ciclo', clave(inicial));
     if (pendiente(inicial)) abrirEditor({ id_carga: inicial.id });
     else { const ev = eventos.find(e => e.id_carga === inicial.id); if (ev) abrirClase(ev); }
-  } else ir(['ciclo', 'docente', 'aula', 'todo'].includes(q.get('ver')) ? q.get('ver') : 'ciclo', q.get('id') ?? '');
+  } else ir(['ciclo', 'docente', 'aula', 'todo'].includes(q.get('ver')) ? q.get('ver') : cfg.mi ? 'docente' : 'ciclo', q.get('id') ?? cfg.mi?.codigo ?? '');
   if (cfg.proponer) abrirPropuesta();
 })();

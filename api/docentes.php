@@ -2,7 +2,7 @@
 declare(strict_types=1);
 require_once dirname(__DIR__) . '/funciones.php';
 require_once dirname(__DIR__) . '/conexion.php';
-autenticar_api();
+autenticar_api(); solo_personal();
 function limpiar_texto(mixed $v, int $max): string {
     $s=trim((string)($v??''));
     if(mb_strlen($s)>$max) throw new InvalidArgumentException('Uno de los textos excede la longitud admitida.');

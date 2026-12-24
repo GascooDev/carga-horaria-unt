@@ -12,7 +12,7 @@ require_once dirname(__DIR__) . '/funciones.php';
 require_once dirname(__DIR__) . '/conexion.php';
 require_once dirname(__DIR__) . '/lib/horarios.php';
 require_once dirname(__DIR__) . '/lib/propuesta.php';
-autenticar_api();
+autenticar_api(); solo_personal();
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') responder_json(['ok' => false, 'error' => 'Método no permitido.'], 405);
 
 $entero = static fn(array $p, string $k): ?int => isset($p[$k]) && $p[$k] !== '' ? (int)$p[$k] : null;
